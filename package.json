@@ -54,7 +54,8 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "package": "vsce package",
-    "install-extension": "vsce package && code --install-extension *.vsix"
+    "install-extension": "vsce package && code --install-extension *.vsix",
+    "publish": "vsce publish"
   },
   "devDependencies": {
     "@types/node": "16.x",
