@@ -282,6 +282,7 @@ export function activate(context: vscode.ExtensionContext) {
         }
 
         if (!editor) {
+          lastOpenedUri = undefined;
           return;
         }
 
