@@ -294,6 +294,17 @@ export function activate(context: vscode.ExtensionContext) {
           return;
         }
 
+        const hasUnsavedDocuments = vscode.workspace.textDocuments.some(
+          (doc) => doc.isDirty && doc.uri.toString() !== document.uri.toString()
+        );
+        if (hasUnsavedDocuments) {
+          vscode.window.showWarningMessage("Save your changes before opening another file.", {
+            modal: true,
+          });
+          log("Skipping: Unsaved documents detected");
+          return;
+        }
+
         const gitChange = await getGitChange(document.uri);
         if (!gitChange) {
           return;
@@ -370,26 +381,20 @@ async function handleFileOpen(uri: vscode.Uri, change?: GitResourceState): Promi
       }, Relative path: ${relativePath}`
     );
 
-    await openWorktreeDiff(uri, change);
-
     let counterpartFound = false;
+    let counterpartUri: vscode.Uri | null = null;
     for (const pkg of workspacePackages) {
       if (pkg.path === currentPackage.path) {
         continue;
       }
 
       const counterpartPath = path.join(pkg.path, relativePath);
-      const counterpartUri = vscode.Uri.file(counterpartPath);
+      const candidateUri = vscode.Uri.file(counterpartPath);
 
       try {
-        await vscode.workspace.fs.stat(counterpartUri);
+        await vscode.workspace.fs.stat(candidateUri);
         log(`Found counterpart in ${pkg.name || pkg.path}: ${counterpartPath}`);
-
-        if (isDiffMode) {
-          await openInlineDiff(uri, counterpartUri);
-        } else {
-          await openSideBySide(uri, counterpartUri);
-        }
+        counterpartUri = candidateUri;
         counterpartFound = true;
         break;
       } catch (error) {
@@ -397,9 +402,21 @@ async function handleFileOpen(uri: vscode.Uri, change?: GitResourceState): Promi
       }
     }
 
-    if (!counterpartFound && !isDiffMode) {
-      await closeRightPane();
-      log("No counterpart found. Right pane closed.");
+    if (!counterpartFound) {
+      await openInLeftPane(uri);
+      if (!isDiffMode) {
+        await closeRightPane();
+        log("No counterpart found. Right pane closed.");
+      }
+      return;
+    }
+
+    await openWorktreeDiff(uri, change);
+
+    if (isDiffMode && counterpartUri) {
+      await openInlineDiff(uri, counterpartUri);
+    } else if (counterpartUri) {
+      await openSideBySide(uri, counterpartUri);
     }
   } catch (error) {
     log(`Error in handleFileOpen: ${error}`);
@@ -486,7 +503,7 @@ async function openWorktreeDiff(uri: vscode.Uri, change?: GitResourceState): Pro
     }
   );
   await closeOtherTabsInGroup(vscode.ViewColumn.One, undefined, {
-    original: gitChange.originalUri ?? uri,
+    original: originalUri,
     modified: uri,
   });
 }
