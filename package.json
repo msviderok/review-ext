@@ -1,0 +1,58 @@
+{
+  "name": "review-ext",
+  "displayName": "Review Extension",
+  "description": "Opens counterpart files from neighbor workspaces when reviewing GitHub changes",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "reviewExt.toggleDiffMode",
+        "title": "Toggle Inline Diff Mode"
+      }
+    ],
+    "configuration": {
+      "title": "Review Extension",
+      "properties": {
+        "reviewExt.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable automatic counterpart file opening"
+        },
+        "reviewExt.leftPaneRatio": {
+          "type": "number",
+          "default": 0.4,
+          "minimum": 0.1,
+          "maximum": 0.9,
+          "description": "Left pane width ratio (0.0 to 1.0)"
+        },
+        "reviewExt.rightPaneRatio": {
+          "type": "number",
+          "default": 0.6,
+          "minimum": 0.1,
+          "maximum": 0.9,
+          "description": "Right pane width ratio (0.0 to 1.0)"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "bun run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.74.0",
+    "@types/node": "16.x",
+    "typescript": "^4.9.4"
+  }
+}

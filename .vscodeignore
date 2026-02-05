@@ -1,0 +1,10 @@
+.vscode-test/
+.vscode/**
+.vscode-test-web/**
+src/**
+.gitignore
+.yarnrc
+vsc-extension-quickstart.md
+**/tsconfig.json
+**/*.map
+**/*.ts
