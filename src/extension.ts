@@ -287,7 +287,7 @@ export function activate(context: vscode.ExtensionContext) {
         }
 
         const document = editor.document;
-        if (document.uri.scheme !== "file") {
+        if (document.uri.scheme !== "file" && document.uri.scheme !== "git") {
           return;
         }
 
@@ -382,6 +382,7 @@ async function handleFileOpen(uri: vscode.Uri, change?: GitResourceState): Promi
       }, Relative path: ${relativePath}`
     );
 
+    const isDeleted = await isDeletedChange(change);
     let counterpartFound = false;
     let counterpartUri: vscode.Uri | null = null;
     for (const pkg of workspacePackages) {
@@ -392,6 +393,17 @@ async function handleFileOpen(uri: vscode.Uri, change?: GitResourceState): Promi
       const counterpartPath = path.join(pkg.path, relativePath);
       const candidateUri = vscode.Uri.file(counterpartPath);
 
+      if (isDeleted) {
+        try {
+          await vscode.workspace.fs.delete(candidateUri);
+          log(`Deleted counterpart in ${pkg.name || pkg.path}: ${counterpartPath}`);
+          counterpartFound = true;
+        } catch (error) {
+          log(`Counterpart not found to delete at ${counterpartPath}: ${error}`);
+        }
+        continue;
+      }
+
       try {
         await vscode.workspace.fs.stat(candidateUri);
         log(`Found counterpart in ${pkg.name || pkg.path}: ${counterpartPath}`);
@@ -401,6 +413,14 @@ async function handleFileOpen(uri: vscode.Uri, change?: GitResourceState): Promi
       } catch (error) {
         log(`Counterpart not found at ${counterpartPath}: ${error}`);
       }
+    }
+
+    if (isDeleted) {
+      if (!isDiffMode) {
+        await closeRightPane();
+        log("Deleted counterpart. Right pane closed.");
+      }
+      return;
     }
 
     if (!counterpartFound) {
@@ -623,6 +643,21 @@ async function getGitApi(): Promise<GitApi | null> {
   }
 
   return gitExtension.exports?.getAPI(1) ?? null;
+}
+
+async function isDeletedChange(change?: GitResourceState): Promise<boolean> {
+  if (!change) {
+    return false;
+  }
+  if (change.uri.scheme !== "file") {
+    return false;
+  }
+  try {
+    await vscode.workspace.fs.stat(change.uri);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 export function deactivate() {
