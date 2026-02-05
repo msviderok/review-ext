@@ -403,6 +403,24 @@ async function handleFileOpen(uri: vscode.Uri, change?: GitResourceState): Promi
     }
 
     if (!counterpartFound) {
+      const targetPackage = workspacePackages.find((pkg) => pkg.path !== currentPackage.path);
+      if (targetPackage) {
+        const counterpartPath = path.join(targetPackage.path, relativePath);
+        const counterpartDir = path.dirname(counterpartPath);
+        try {
+          const content = await vscode.workspace.fs.readFile(uri);
+          await vscode.workspace.fs.createDirectory(vscode.Uri.file(counterpartDir));
+          await vscode.workspace.fs.writeFile(vscode.Uri.file(counterpartPath), content);
+          counterpartUri = vscode.Uri.file(counterpartPath);
+          counterpartFound = true;
+          log(`Created counterpart at ${counterpartPath}`);
+        } catch (error) {
+          log(`Failed to create counterpart at ${counterpartPath}: ${error}`);
+        }
+      }
+    }
+
+    if (!counterpartFound) {
       await openInLeftPane(uri);
       if (!isDiffMode) {
         await closeRightPane();
@@ -487,6 +505,14 @@ async function openWorktreeDiff(uri: vscode.Uri, change?: GitResourceState): Pro
   }
 
   if (originalUri.toString() === uri.toString()) {
+    await openInLeftPane(uri);
+    return;
+  }
+
+  try {
+    await vscode.workspace.openTextDocument(originalUri);
+  } catch (error) {
+    log(`Original file missing for diff, opening file: ${error}`);
     await openInLeftPane(uri);
     return;
   }
