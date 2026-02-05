@@ -1,13 +1,13 @@
-# Review Extension
+# Reflectwin
 
-A VS Code/Cursor extension that automatically opens counterpart files from neighbor workspaces when reviewing GitHub changes.
+A VS Code/Cursor extension that simplifies keeping a ported library in sync with its upstream by making it easier to manage identically-structured projects side by side. Built for internal use, but feel free to use it if you find it helpful.
 
 ## Features
 
 - Automatically detects when you open a file while the Source Control (Git) view is active
 - Finds counterpart files in neighbor workspaces (e.g., `packages/react/src/...` → `packages/solid/src/...`)
-- Opens counterpart files side-by-side with configurable pane ratios (default: 40% left, 60% right)
-- Toggle inline diff mode to view changes in a single file with red/green indicators
+- Opening a deleted file deletes its counterpart in neighbor workspaces
+- Opening a new (untracked) file creates a copy in the counterpart folder
 
 ## Usage
 
@@ -15,24 +15,18 @@ A VS Code/Cursor extension that automatically opens counterpart files from neigh
 2. Ensure the Source Control view is active (Git provider detected)
 3. Open a file from the GitHub changes review sidebar or any file while SCM is active
 4. The extension will automatically find and open the counterpart file in the neighbor workspace
-5. Use the command `Review Extension: Toggle Inline Diff Mode` (via Command Palette) to switch between side-by-side and inline diff views
+5. Use Reflectwin: Enable / Reflectwin: Disable (Command Palette) to turn the extension on or off
 
 ## How It Works
 
 - The extension monitors when files are opened while the Git SCM provider is active
 - When a file is opened, it calculates the relative path within its workspace folder
 - It then searches other workspace folders for a file at the same relative path
-- If found, it opens the counterpart file either:
-  - **Side-by-side mode**: Opens both files in split panes (default)
-  - **Inline diff mode**: Opens a unified diff view showing changes with red/green indicators
+- If found, it opens the counterpart file side-by-side in split panes
 
 ## Configuration
 
 - `reviewExt.enabled`: Enable/disable the extension (default: true)
-- `reviewExt.leftPaneRatio`: Left pane width ratio (default: 0.4)
-- `reviewExt.rightPaneRatio`: Right pane width ratio (default: 0.6)
-
-Note: VS Code doesn't provide a direct API for exact pane ratios, so the extension attempts to approximate the configured ratios.
 
 ## Development
 

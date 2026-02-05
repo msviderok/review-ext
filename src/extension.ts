@@ -2,12 +2,44 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 let isDiffMode = false;
+let isExtensionEnabled = false;
 let disposables: vscode.Disposable[] = [];
 let lastOpenedUri: vscode.Uri | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
 let isOpeningCounterpart = false;
 let cachedWorkspaceRoot: string | null = null;
 let cachedWorkspacePackages: WorkspacePackage[] | null = null;
+let statusBarItem: vscode.StatusBarItem | undefined;
+let previousColorCustomizations: Record<string, unknown> | null | undefined;
+let previousWindowTitle: string | undefined;
+let extensionContext: vscode.ExtensionContext | undefined;
+
+const ACCENT = "#175676";
+const TEXT = "#ffffff";
+
+const reviewColorCustomizations = {
+  "statusBar.background": ACCENT,
+  "statusBar.noFolderBackground": ACCENT,
+  "statusBar.foreground": TEXT,
+  "statusBarItem.foreground": TEXT,
+  "statusBarItem.hoverForeground": TEXT,
+  "statusBar.border": ACCENT,
+  "sideBar.border": ACCENT,
+  "window.activeBorder": ACCENT,
+  "window.inactiveBorder": ACCENT,
+  "titleBar.activeBackground": ACCENT,
+  "titleBar.activeForeground": TEXT,
+  "titleBar.inactiveBackground": ACCENT,
+  "titleBar.inactiveForeground": TEXT,
+  "titleBar.border": ACCENT,
+};
+
+const reviewModeWindowTitle =
+  "IN REVIEW MODE ${activeEditorShort}${separator}${rootName}${separator}${profileName}";
+
+const previousColorCustomizationsKey = "reviewExt.previousColorCustomizations";
+const previousWindowTitleKey = "reviewExt.previousWindowTitle";
+const modeEnabledKey = "reviewExt.modeEnabled";
 
 interface WorkspacePackage {
   path: string;
@@ -47,7 +79,127 @@ function log(message: string) {
   if (outputChannel) {
     outputChannel.appendLine(logMessage);
   } else {
-    console.log(`[Review Ext] ${logMessage}`);
+    console.log(`[Reflectwin] ${logMessage}`);
+  }
+}
+
+function updateStatusBar() {
+  if (!statusBarItem) {
+    return;
+  }
+  if (isExtensionEnabled) {
+    statusBarItem.text = "$(eye) Reflectwin: On";
+    statusBarItem.tooltip = "Click to disable Reflectwin";
+    statusBarItem.command = "reviewExt.disable";
+    statusBarItem.show();
+  } else {
+    statusBarItem.tooltip = "Activate Reflectwin";
+    statusBarItem.hide();
+  }
+}
+
+async function setModeEnabled(value: boolean) {
+  if (!extensionContext) return;
+  if (isExtensionEnabled === value) return;
+  isExtensionEnabled = value;
+  await extensionContext.globalState.update(modeEnabledKey, isExtensionEnabled);
+  updateStatusBar();
+  if (isExtensionEnabled) {
+    await enableCustomStyles();
+    vscode.window.showInformationMessage("Reflectwin enabled");
+    log("Reflectwin enabled");
+  } else {
+    isDiffMode = false;
+    await disableCustomStyles();
+    vscode.window.showInformationMessage("Reflectwin disabled");
+    log("Reflectwin disabled");
+  }
+  await updateCommands();
+}
+
+async function updateCommands() {
+  if (!extensionContext) return;
+  await vscode.commands.executeCommand("setContext", "reviewExt.modeEnabled", isExtensionEnabled);
+}
+
+async function enableCustomStyles() {
+  const config = vscode.workspace.getConfiguration("workbench");
+  const current = config.get<Record<string, unknown>>("colorCustomizations") ?? {};
+
+  const areStylesAlreadyApplied = Object.keys(reviewColorCustomizations).every(
+    (key) =>
+      current[key] === reviewColorCustomizations[key as keyof typeof reviewColorCustomizations]
+  );
+
+  if (!areStylesAlreadyApplied) {
+    const snapshot: Record<string, unknown> = {};
+    for (const key of Object.keys(reviewColorCustomizations)) {
+      if (
+        key in current &&
+        current[key] !== reviewColorCustomizations[key as keyof typeof reviewColorCustomizations]
+      ) {
+        snapshot[key] = current[key];
+      }
+    }
+    previousColorCustomizations = snapshot;
+    await extensionContext?.globalState.update(previousColorCustomizationsKey, snapshot);
+  } else {
+    previousColorCustomizations =
+      extensionContext?.globalState.get<Record<string, unknown>>(previousColorCustomizationsKey) ??
+      {};
+  }
+
+  await config.update(
+    "colorCustomizations",
+    {
+      ...current,
+      ...reviewColorCustomizations,
+    },
+    vscode.ConfigurationTarget.Global
+  );
+
+  const windowConfig = vscode.workspace.getConfiguration("window");
+  const currentTitle = windowConfig.get<string>("title");
+  if (currentTitle !== reviewModeWindowTitle) {
+    previousWindowTitle = currentTitle;
+    await extensionContext?.globalState.update(previousWindowTitleKey, currentTitle);
+    await windowConfig.update("title", reviewModeWindowTitle, vscode.ConfigurationTarget.Global);
+  } else {
+    previousWindowTitle = extensionContext?.globalState.get<string>(previousWindowTitleKey);
+  }
+}
+async function disableCustomStyles() {
+  const config = vscode.workspace.getConfiguration("workbench");
+  const current = config.get<Record<string, unknown>>("colorCustomizations") ?? {};
+
+  const snapshot =
+    previousColorCustomizations ??
+    extensionContext?.globalState.get<Record<string, unknown>>(previousColorCustomizationsKey) ??
+    {};
+
+  const next = { ...current };
+
+  for (const key of Object.keys(reviewColorCustomizations)) {
+    if (key in snapshot && snapshot[key] !== undefined) {
+      next[key] = snapshot[key];
+    } else {
+      delete next[key];
+    }
+  }
+
+  await config.update("colorCustomizations", next, vscode.ConfigurationTarget.Global);
+
+  previousColorCustomizations = undefined;
+  await extensionContext?.globalState.update(previousColorCustomizationsKey, undefined);
+
+  const savedTitle =
+    previousWindowTitle ?? extensionContext?.globalState.get<string>(previousWindowTitleKey);
+  if (savedTitle !== undefined) {
+    await vscode.workspace
+      .getConfiguration("window")
+      .update("title", savedTitle, vscode.ConfigurationTarget.Global);
+    previousWindowTitle = undefined;
+    await extensionContext?.globalState.update(previousWindowTitleKey, undefined);
   }
 }
 
@@ -230,53 +382,44 @@ async function isScmActive(filePath: string): Promise<boolean> {
   return await hasGitRepository(workspaceRoot);
 }
 
-export function activate(context: vscode.ExtensionContext) {
+export async function activate(context: vscode.ExtensionContext) {
   try {
-    outputChannel = vscode.window.createOutputChannel("Review Extension");
+    extensionContext = context;
+    outputChannel = vscode.window.createOutputChannel("Reflectwin");
     context.subscriptions.push(outputChannel);
 
     log("Extension activating...");
     outputChannel.show(false);
 
-    const config = vscode.workspace.getConfiguration("reviewExt");
-    if (!config.get<boolean>("enabled", true)) {
-      log("Extension disabled in settings");
-      vscode.window.showWarningMessage("Review Extension is disabled in settings");
-      return;
+    statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+    context.subscriptions.push(statusBarItem);
+
+    const savedModeEnabled = context.globalState.get<boolean>(modeEnabledKey, false);
+    isExtensionEnabled = savedModeEnabled;
+
+    await vscode.commands.executeCommand("setContext", "reviewExt.modeEnabled", isExtensionEnabled);
+
+    if (isExtensionEnabled) {
+      await enableCustomStyles();
+    } else {
+      await disableCustomStyles();
     }
 
-    log("Extension activated successfully");
+    updateStatusBar();
+    await updateCommands();
 
-    const toggleDiffCommand = vscode.commands.registerCommand("reviewExt.toggleDiffMode", () => {
-      isDiffMode = !isDiffMode;
-      const message = `Inline diff mode ${isDiffMode ? "enabled" : "disabled"}`;
-      vscode.window.showInformationMessage(message);
-      log(message);
-    });
-    context.subscriptions.push(toggleDiffCommand);
-
-    const testCommand = vscode.commands.registerCommand("reviewExt.test", async () => {
-      log("Test command executed");
-      const editor = vscode.window.activeTextEditor;
-      if (editor) {
-        log(`Active file: ${editor.document.uri.fsPath}`);
-        await handleFileOpen(editor.document.uri);
-      } else {
-        vscode.window.showWarningMessage("No active editor");
-        log("No active editor");
-      }
-    });
-    context.subscriptions.push(testCommand);
-
-    const showLogsCommand = vscode.commands.registerCommand("reviewExt.showLogs", () => {
-      if (outputChannel) {
-        outputChannel.show(false);
-      }
-    });
-    context.subscriptions.push(showLogsCommand);
+    context.subscriptions.push(
+      vscode.commands.registerCommand("reviewExt.enable", () => setModeEnabled(true))
+    );
+    context.subscriptions.push(
+      vscode.commands.registerCommand("reviewExt.disable", () => setModeEnabled(false))
+    );
 
     const onDidChangeActiveEditor = vscode.window.onDidChangeActiveTextEditor(async (editor) => {
       try {
+        if (!isExtensionEnabled) {
+          return;
+        }
         if (isOpeningCounterpart) {
           return;
         }
@@ -338,8 +481,6 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(onDidChangeActiveEditor);
 
     disposables = context.subscriptions;
-
-    vscode.window.showInformationMessage("Review Extension activated");
   } catch (error) {
     const errorMessage = `Error activating extension: ${error}`;
     console.error(errorMessage);
@@ -347,7 +488,7 @@ export function activate(context: vscode.ExtensionContext) {
       outputChannel.appendLine(errorMessage);
       outputChannel.show(false);
     }
-    vscode.window.showErrorMessage(`Review Extension failed to activate: ${error}`);
+    vscode.window.showErrorMessage(`Reflectwin failed to activate: ${error}`);
   }
 }
 
@@ -424,7 +565,7 @@ async function handleFileOpen(uri: vscode.Uri, change?: GitResourceState): Promi
     }
 
     if (!counterpartFound) {
-      const targetPackage = workspacePackages.find((pkg) => pkg.path !== currentPackage.path);
+      const targetPackage = workspacePackages.find((pkg) => pkg.path !== currentPackage!.path);
       if (targetPackage) {
         const counterpartPath = path.join(targetPackage.path, relativePath);
         const counterpartDir = path.dirname(counterpartPath);
@@ -661,5 +802,9 @@ async function isDeletedChange(change?: GitResourceState): Promise<boolean> {
 }
 
 export function deactivate() {
+  if (isExtensionEnabled) {
+    isExtensionEnabled = false;
+    void disableCustomStyles();
+  }
   disposables.forEach((d) => d.dispose());
 }

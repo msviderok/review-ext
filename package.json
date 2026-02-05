@@ -1,55 +1,51 @@
 {
-  "name": "review-ext",
-  "displayName": "Review Extension",
+  "name": "reflectwin",
+  "displayName": "Reflectwin",
   "description": "Opens counterpart files from neighbor workspaces when reviewing GitHub changes",
   "version": "0.0.1",
+  "publisher": "msviderok",
+  "author": "msviderok",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/msviderok/reflectwin"
+  },
+  "homepage": "https://github.com/msviderok/reflectwin#readme",
+  "bugs": {
+    "url": "https://github.com/msviderok/reflectwin/issues"
+  },
+  "keywords": [
+    "review",
+    "github",
+    "diff",
+    "workspace",
+    "counterpart",
+    "reflectwin"
+  ],
   "engines": {
     "vscode": "^1.74.0"
   },
-  "categories": [
-    "Other"
-  ],
+  "categories": ["Other"],
   "activationEvents": [
-    "onStartupFinished"
+    "onCommand:reviewExt.enable",
+    "onCommand:reviewExt.disable"
   ],
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
-      {
-        "command": "reviewExt.toggleDiffMode",
-        "title": "Toggle Inline Diff Mode"
-      },
-      {
-        "command": "reviewExt.test",
-        "title": "Test Review Extension"
-      },
-      {
-        "command": "reviewExt.showLogs",
-        "title": "Show Review Extension Logs"
-      }
+      {"command": "reviewExt.enable", "title": "Reflectwin: Enable"},
+      {"command": "reviewExt.disable", "title": "Reflectwin: Disable"}
     ],
+    "menus": {
+      "commandPalette": [
+        {"command": "reviewExt.enable", "when": "!reviewExt.modeEnabled"},
+        {"command": "reviewExt.disable", "when": "reviewExt.modeEnabled"}
+      ]
+    },
     "configuration": {
-      "title": "Review Extension",
+      "title": "Reflectwin",
       "properties": {
-        "reviewExt.enabled": {
-          "type": "boolean",
-          "default": true,
-          "description": "Enable automatic counterpart file opening"
-        },
-        "reviewExt.leftPaneRatio": {
-          "type": "number",
-          "default": 0.4,
-          "minimum": 0.1,
-          "maximum": 0.9,
-          "description": "Left pane width ratio (0.0 to 1.0)"
-        },
-        "reviewExt.rightPaneRatio": {
-          "type": "number",
-          "default": 0.6,
-          "minimum": 0.1,
-          "maximum": 0.9,
-          "description": "Right pane width ratio (0.0 to 1.0)"
-        }
+        "reviewExt.enabled": {"type": "boolean", "default": false, "description": "Enable Reflectwin automatic counterpart opening"}
       }
     }
   },
