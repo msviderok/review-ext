@@ -18,6 +18,14 @@
       {
         "command": "reviewExt.toggleDiffMode",
         "title": "Toggle Inline Diff Mode"
+      },
+      {
+        "command": "reviewExt.test",
+        "title": "Test Review Extension"
+      },
+      {
+        "command": "reviewExt.showLogs",
+        "title": "Show Review Extension Logs"
       }
     ],
     "configuration": {
