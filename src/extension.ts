@@ -13,6 +13,8 @@ let statusBarItem: vscode.StatusBarItem | undefined;
 let previousColorCustomizations: Record<string, unknown> | null | undefined;
 let previousWindowTitle: string | undefined;
 let extensionContext: vscode.ExtensionContext | undefined;
+let activePairUris: Set<string> = new Set();
+let knownOpenTabUris: Set<string> = new Set();
 
 const ACCENT = "#175676";
 const TEXT = "#ffffff";
@@ -110,6 +112,7 @@ async function setModeEnabled(value: boolean) {
     log("Reflectwin enabled");
   } else {
     isDiffMode = false;
+    activePairUris.clear();
     await disableCustomStyles();
     vscode.window.showInformationMessage("Reflectwin disabled");
     log("Reflectwin disabled");
@@ -438,6 +441,20 @@ export async function activate(context: vscode.ExtensionContext) {
           return;
         }
 
+        // Skip if this file is part of the active pair (user clicking between panes)
+        if (activePairUris.has(document.uri.toString())) {
+          log("Skipping: File is part of the active pair, user switching between panes");
+          return;
+        }
+
+        // Skip if this file was already open before this event fired —
+        // the user is just clicking on an existing editor, not opening a new file from sidebar.
+        // knownOpenTabUris is a snapshot taken BEFORE tab changes.
+        if (knownOpenTabUris.has(document.uri.toString())) {
+          log("Skipping: File was already open in a tab, not a new sidebar open");
+          return;
+        }
+
         const hasUnsavedDocuments = vscode.workspace.textDocuments.some(
           (doc) => doc.isDirty && doc.uri.toString() !== document.uri.toString()
         );
@@ -471,7 +488,11 @@ export async function activate(context: vscode.ExtensionContext) {
         lastOpenedUri = document.uri;
 
         setTimeout(async () => {
-          await handleFileOpen(document.uri, gitChange, editor.viewColumn);
+          try {
+            await handleFileOpen(document.uri, gitChange, editor.viewColumn);
+          } finally {
+            knownOpenTabUris = snapshotOpenTabUris();
+          }
         }, 100);
       } catch (error) {
         log(`Error in onDidChangeActiveEditor: ${error}`);
@@ -479,6 +500,23 @@ export async function activate(context: vscode.ExtensionContext) {
     });
 
     context.subscriptions.push(onDidChangeActiveEditor);
+
+    // Keep a snapshot of open tab URIs so we can tell whether an editor
+    // change is a NEW file open (from sidebar) vs clicking an existing tab.
+    // We update it on tab changes (debounced to avoid racing with the editor
+    // change handler), and after handleFileOpen finishes.
+    knownOpenTabUris = snapshotOpenTabUris();
+    let tabSnapshotTimer: ReturnType<typeof setTimeout> | undefined;
+    context.subscriptions.push(
+      vscode.window.tabGroups.onDidChangeTabs(() => {
+        if (!isOpeningCounterpart) {
+          clearTimeout(tabSnapshotTimer);
+          tabSnapshotTimer = setTimeout(() => {
+            knownOpenTabUris = snapshotOpenTabUris();
+          }, 300);
+        }
+      })
+    );
 
     disposables = context.subscriptions;
   } catch (error) {
@@ -499,6 +537,8 @@ async function handleFileOpen(
 ): Promise<void> {
   try {
     isOpeningCounterpart = true;
+    activePairUris.clear();
+    activePairUris.add(uri.toString());
     const currentPath = uri.fsPath;
     const workspacePackages = await getWorkspacePackages(currentPath);
 
@@ -593,6 +633,10 @@ async function handleFileOpen(
         log("No counterpart found. Right pane closed.");
       }
       return;
+    }
+
+    if (counterpartUri) {
+      activePairUris.add(counterpartUri.toString());
     }
 
     await openWorktreeDiff(uri, change);
@@ -735,6 +779,22 @@ function isUriOpenInColumn(uri: vscode.Uri, viewColumn: vscode.ViewColumn): bool
   return group.tabs.some(
     (tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uriString
   );
+}
+
+function snapshotOpenTabUris(): Set<string> {
+  const uris = new Set<string>();
+  for (const group of vscode.window.tabGroups.all) {
+    for (const tab of group.tabs) {
+      if (tab.input instanceof vscode.TabInputText) {
+        uris.add(tab.input.uri.toString());
+      }
+      if (tab.input instanceof vscode.TabInputTextDiff) {
+        uris.add(tab.input.original.toString());
+        uris.add(tab.input.modified.toString());
+      }
+    }
+  }
+  return uris;
 }
 
 async function closeOtherTabsInGroup(
