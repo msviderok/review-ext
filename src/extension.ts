@@ -430,7 +430,7 @@ export async function activate(context: vscode.ExtensionContext) {
         }
 
         const document = editor.document;
-        if (document.uri.scheme !== "file" && document.uri.scheme !== "git") {
+        if (document.uri.scheme !== "file") {
           return;
         }
 
@@ -471,7 +471,7 @@ export async function activate(context: vscode.ExtensionContext) {
         lastOpenedUri = document.uri;
 
         setTimeout(async () => {
-          await handleFileOpen(document.uri, gitChange);
+          await handleFileOpen(document.uri, gitChange, editor.viewColumn);
         }, 100);
       } catch (error) {
         log(`Error in onDidChangeActiveEditor: ${error}`);
@@ -492,7 +492,11 @@ export async function activate(context: vscode.ExtensionContext) {
   }
 }
 
-async function handleFileOpen(uri: vscode.Uri, change?: GitResourceState): Promise<void> {
+async function handleFileOpen(
+  uri: vscode.Uri,
+  change?: GitResourceState,
+  activeViewColumn?: vscode.ViewColumn
+): Promise<void> {
   try {
     isOpeningCounterpart = true;
     const currentPath = uri.fsPath;
@@ -596,7 +600,18 @@ async function handleFileOpen(uri: vscode.Uri, change?: GitResourceState): Promi
     if (isDiffMode && counterpartUri) {
       await openInlineDiff(uri, counterpartUri);
     } else if (counterpartUri) {
-      await openSideBySide(uri, counterpartUri);
+      if (
+        activeViewColumn &&
+        isUriOpenInColumn(uri, activeViewColumn) &&
+        isUriOpenInColumn(
+          counterpartUri,
+          activeViewColumn === vscode.ViewColumn.Two ? vscode.ViewColumn.One : vscode.ViewColumn.Two
+        )
+      ) {
+        log("Counterpart already open in opposite pane");
+        return;
+      }
+      await openSideBySide(uri, counterpartUri, activeViewColumn);
     }
   } catch (error) {
     log(`Error in handleFileOpen: ${error}`);
@@ -605,17 +620,23 @@ async function handleFileOpen(uri: vscode.Uri, change?: GitResourceState): Promi
   }
 }
 
-async function openSideBySide(originalUri: vscode.Uri, counterpartUri: vscode.Uri): Promise<void> {
+async function openSideBySide(
+  originalUri: vscode.Uri,
+  counterpartUri: vscode.Uri,
+  activeViewColumn?: vscode.ViewColumn
+): Promise<void> {
   try {
-    log("Opening counterpart in right pane");
+    const targetColumn =
+      activeViewColumn === vscode.ViewColumn.Two ? vscode.ViewColumn.One : vscode.ViewColumn.Two;
+    log(`Opening counterpart in pane ${targetColumn === vscode.ViewColumn.One ? "left" : "right"}`);
 
     const counterpartDoc = await vscode.workspace.openTextDocument(counterpartUri);
     await vscode.window.showTextDocument(counterpartDoc, {
-      viewColumn: vscode.ViewColumn.Two,
-      preserveFocus: false,
+      viewColumn: targetColumn,
+      preserveFocus: true,
     });
 
-    await closeOtherTabsInGroup(vscode.ViewColumn.Two, counterpartUri);
+    await closeOtherTabsInGroup(targetColumn, counterpartUri);
     log("Files opened side by side");
 
     setTimeout(async () => {
@@ -703,6 +724,17 @@ async function openInLeftPane(uri: vscode.Uri): Promise<void> {
     preserveFocus: false,
   });
   await closeOtherTabsInGroup(vscode.ViewColumn.One, uri);
+}
+
+function isUriOpenInColumn(uri: vscode.Uri, viewColumn: vscode.ViewColumn): boolean {
+  const group = vscode.window.tabGroups.all.find((tabGroup) => tabGroup.viewColumn === viewColumn);
+  if (!group) {
+    return false;
+  }
+  const uriString = uri.toString();
+  return group.tabs.some(
+    (tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uriString
+  );
 }
 
 async function closeOtherTabsInGroup(

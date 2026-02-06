@@ -25,7 +25,9 @@
   "engines": {
     "vscode": "^1.74.0"
   },
-  "categories": ["Other"],
+  "categories": [
+    "Other"
+  ],
   "activationEvents": [
     "onCommand:reviewExt.enable",
     "onCommand:reviewExt.disable"
@@ -33,19 +35,35 @@
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
-      {"command": "reviewExt.enable", "title": "Reflectwin: Enable"},
-      {"command": "reviewExt.disable", "title": "Reflectwin: Disable"}
+      {
+        "command": "reviewExt.enable",
+        "title": "Reflectwin: Enable"
+      },
+      {
+        "command": "reviewExt.disable",
+        "title": "Reflectwin: Disable"
+      }
     ],
     "menus": {
       "commandPalette": [
-        {"command": "reviewExt.enable", "when": "!reviewExt.modeEnabled"},
-        {"command": "reviewExt.disable", "when": "reviewExt.modeEnabled"}
+        {
+          "command": "reviewExt.enable",
+          "when": "!reviewExt.modeEnabled"
+        },
+        {
+          "command": "reviewExt.disable",
+          "when": "reviewExt.modeEnabled"
+        }
       ]
     },
     "configuration": {
       "title": "Reflectwin",
       "properties": {
-        "reviewExt.enabled": {"type": "boolean", "default": false, "description": "Enable Reflectwin automatic counterpart opening"}
+        "reviewExt.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable Reflectwin automatic counterpart opening"
+        }
       }
     }
   },
@@ -54,7 +72,6 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "package": "vsce package",
-    "install-extension": "vsce package && code --install-extension *.vsix",
     "publish": "vsce publish"
   },
   "devDependencies": {
