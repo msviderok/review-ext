@@ -2,7 +2,7 @@
   "name": "reflectwin",
   "displayName": "Reflectwin",
   "description": "Opens counterpart files from neighbor workspaces when reviewing GitHub changes",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "msviderok",
   "author": "msviderok",
   "license": "MIT",
